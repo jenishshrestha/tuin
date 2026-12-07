@@ -103,10 +103,13 @@ Unpairing removes the token only. These stay on disk until you delete them:
 - Claude Code's own transcripts of the project's conversations, with the page's tool results, under `~/.claude/projects/` in a folder whose name ends in `scratch-<id>`.
 
 ## Add it to your web app
-Copy `client/` into your app and serve it with your pages (it has no dependencies and no build step).
+The browser package has no dependencies and no build step. Either:
+- **with a bundler** (Vite, webpack, …): `npm install tuin-cli` in your app, and import from `tuin-cli/client` and `tuin-cli/client/pairing-dialog`; or
+- **without one**: copy `client/` into your app, serve it with your pages, and import from `./client/index.js` and `./client/pairing-dialog.js`.
+
 ```js
-import { createBridgeClient } from './client/index.js';
-import { mountPairingDialog } from './client/pairing-dialog.js';
+import { createBridgeClient } from 'tuin-cli/client';
+import { mountPairingDialog } from 'tuin-cli/client/pairing-dialog';
 
 const client = createBridgeClient({
   name: 'My app',

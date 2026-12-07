@@ -24,6 +24,13 @@
   "bin": {
     "tuin": "bin/tuin.js"
   },
+  "exports": {
+    "./client": "./client/index.js",
+    "./client/pairing-dialog": "./client/pairing-dialog.js",
+    "./client/protocol": "./client/protocol.js",
+    "./client/*.js": "./client/*.js",
+    "./package.json": "./package.json"
+  },
   "files": [
     "bin",
     "src",

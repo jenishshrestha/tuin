@@ -75,7 +75,7 @@ sequenceDiagram
 
 ## Install and run
 ```sh
-npm i -g tuin
+npm i -g tuin-cli
 tuin start
 ```
 From a clone of this repo instead: `npm install`, then `node bin/tuin.js start`.

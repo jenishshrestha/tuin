@@ -1,0 +1,46 @@
+{
+  "name": "tuin-cli",
+  "version": "0.1.0",
+  "description": "Let any web app use your own Claude Code: no API key, no server. The AI calls only the page's own tools.",
+  "keywords": [
+    "claude-code",
+    "mcp",
+    "ai-agents",
+    "local-first",
+    "websocket",
+    "developer-tools"
+  ],
+  "author": "Jenish Shrestha",
+  "license": "MIT",
+  "homepage": "https://github.com/jenishshrestha/tuin-cli#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jenishshrestha/tuin-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jenishshrestha/tuin-cli/issues"
+  },
+  "type": "module",
+  "bin": {
+    "tuin": "bin/tuin.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "client",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node bin/tuin.js start"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
+  }
+}

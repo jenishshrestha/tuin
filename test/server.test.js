@@ -152,6 +152,23 @@ test('frame before hello and invalid hello are refused', async (t) => {
   assert.equal(got2[0].error.code, 'bad-message');
 });
 
+test('a hello in another protocol version is refused, saying which side to update', async (t) => {
+  const bridge = await bridgeFor(t);
+  for (const [v, side] of [[2, /npm install -g tuin-cli/], [0, /browser package/], [undefined, /browser package/]]) {
+    const ws = new WebSocket(`ws://127.0.0.1:${bridge.port}/ws`, { origin: ORIGIN_A });
+    const got = [];
+    ws.on('message', (d) => got.push(JSON.parse(String(d))));
+    await new Promise((r) => ws.once('open', r));
+    ws.send(JSON.stringify({ t: 'hello', ...(v === undefined ? {} : { v }), project: { name: 'Notes', tools: [] } }));
+    await new Promise((r) => ws.once('close', r));
+    assert.equal(got.length, 1, `v=${v}`);
+    assert.equal(got[0].error.code, 'unsupported-version');
+    assert.match(got[0].error.hint, side);
+  }
+  assert.equal(bridge.logs.filter((l) => l.startsWith('Refused http://localhost:5181')).length, 3);
+  assert.equal(bridge.logs.some((l) => l.startsWith('Pairing request')), false);
+});
+
 test('pair with current code returns token and rotates code', async (t) => {
   const bridge = await bridgeFor(t);
   const used = bridge.currentCode();

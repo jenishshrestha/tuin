@@ -6,6 +6,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
   FromPage, FromBridge, ErrorCode, WS_PATH, DEFAULT_PORT, TOOL_NAME_PATTERN, PROJECT_NAME_MAX, MCP_SERVER_NAME,
+  PROTOCOL_VERSION,
 } from '../client/protocol.js';
 import { HOST, VERSION, ensureHome } from './config.js';
 import { PairingCodes } from './pairing.js';
@@ -213,6 +214,17 @@ export async function startBridge({
   // --- WebSocket frames --------------------------------------------------
 
   function onHello(tab, frame) {
+    if (frame.v !== PROTOCOL_VERSION) {
+      const pageIsNewer = typeof frame.v === 'number' && frame.v > PROTOCOL_VERSION;
+      send(tab, pageIsNewer
+        ? errorFrame(ErrorCode.UNSUPPORTED_VERSION, 'This page needs a newer version of Tuin.',
+          'Update Tuin: npm install -g tuin-cli, then restart it.')
+        : errorFrame(ErrorCode.UNSUPPORTED_VERSION, 'This page uses an older Tuin browser package than this Tuin supports.',
+          "Update the page's copy of the Tuin browser package."));
+      log(`Refused ${clean(tab.origin)}: ${pageIsNewer ? 'it needs a newer Tuin' : 'its Tuin browser package is too old'}.`);
+      tab.ws.close();
+      return;
+    }
     const project = validateProject(frame.project);
     if (!project) {
       send(tab, errorFrame(ErrorCode.BAD_MESSAGE, 'Invalid project declaration.'));

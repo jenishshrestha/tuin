@@ -265,6 +265,25 @@ test('unpaired clears the token and asks to pair', async () => {
   await b.close();
 });
 
+test('an unsupported-version error stops reconnecting until connect is called again', { timeout: 10_000 }, async () => {
+  let hellos = 0;
+  const b = await stubBridge((f, ws) => {
+    if (f.t !== 'hello') return;
+    hellos += 1;
+    b.send(ws, { t: 'error', error: { code: 'unsupported-version', message: 'm', hint: 'h' } });
+    ws.close();
+  });
+  const c = mk(b.port, { reconnect: true });
+  assert.equal(await c.connect(), 'incompatible');
+  await new Promise((r) => setTimeout(r, 2300)); // past the first reconnect delay
+  assert.equal(hellos, 1);
+  assert.equal(c.status, 'incompatible');
+  assert.equal(await c.connect(), 'incompatible');
+  assert.equal(hellos, 2);
+  c.close();
+  await b.close();
+});
+
 test('onStatus reports changes and can unsubscribe', async () => {
   const b = await stubBridge((f, ws) => {
     if (f.t === 'hello') b.send(ws, { t: 'ready', projectId: 'p', agent: 'claude' });
@@ -288,6 +307,8 @@ test('statusView maps every status', () => {
     assert.ok(['ok', 'warn', 'error', 'muted'].includes(v.tone), s);
   }
   assert.ok(statusView('not-running').label.includes('tuin start'));
+  assert.ok(statusView('incompatible').label.includes('npm install -g tuin-cli'));
+  assert.equal(statusView('incompatible').tone, 'error');
   assert.equal(statusView('pair-required').showCodeInput, true);
   assert.equal(statusView('ready').tone, 'ok');
   assert.equal(statusView('ready').showCodeInput, false);

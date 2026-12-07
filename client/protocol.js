@@ -55,6 +55,7 @@ export const ErrorCode = Object.freeze({
   NOT_SIGNED_IN: 'not-signed-in',
   USAGE_LIMIT: 'usage-limit',
   AGENT_FAILED: 'agent-failed',
+  UNSUPPORTED_VERSION: 'unsupported-version',
 });
 
 export const Status = Object.freeze({
@@ -62,6 +63,7 @@ export const Status = Object.freeze({
   NOT_RUNNING: 'not-running',
   PAIR_REQUIRED: 'pair-required',
   READY: 'ready',
+  INCOMPATIBLE: 'incompatible', // the bridge speaks another protocol version; no automatic retry
 });
 
 export const TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;

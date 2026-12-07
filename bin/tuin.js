@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
-import { homeDir, portFrom, ensureHome, paths } from '../src/config.js';
+import { VERSION, homeDir, portFrom, ensureHome, paths } from '../src/config.js';
 import { Registry } from '../src/registry.js';
 import { agentEnv } from '../src/agents/claude.js';
 
@@ -9,13 +9,13 @@ if (Number(process.versions.node.split('.')[0]) < 18) {
   process.exit(1);
 }
 
-const VERSION = '0.1.0';
 const USAGE = `tuin ${VERSION}
 
 Usage:
   tuin [start] [--port N]      Run the bridge in this terminal
   tuin list                    List paired projects
   tuin unpair <projectId>      Make a project pair again
+  tuin --version               Print the version
   tuin help                    Show this text`;
 
 const fail = (message) => {
@@ -97,6 +97,11 @@ switch (command) {
     break;
   case 'unpair':
     unpair(rest[0]);
+    break;
+  case '--version':
+  case '-v':
+  case 'version':
+    console.log(VERSION);
     break;
   default:
     console.log(USAGE);

@@ -7,7 +7,7 @@ import { WebSocketServer } from 'ws';
 import {
   FromPage, FromBridge, ErrorCode, WS_PATH, DEFAULT_PORT, TOOL_NAME_PATTERN, PROJECT_NAME_MAX, MCP_SERVER_NAME,
 } from '../client/protocol.js';
-import { HOST, ensureHome } from './config.js';
+import { HOST, VERSION, ensureHome } from './config.js';
 import { PairingCodes } from './pairing.js';
 import { Registry, projectIdFor } from './registry.js';
 import { buildClaudeArgs, writeMcpConfig, classifyFailure, agentEnv, runClaudeTurn } from './agents/claude.js';
@@ -70,7 +70,7 @@ export async function startBridge({
   claudeBin = 'claude',
   env = process.env,
   log = console.log,
-  version = '0.1.0',
+  version = VERSION,
 } = {}) {
   if (!home) throw new Error('startBridge needs a home folder');
   const p = ensureHome(home);

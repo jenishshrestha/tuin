@@ -151,6 +151,7 @@ Message types, error codes and statuses are defined in [`client/protocol.js`](cl
 - **Agent not installed:** install Claude Code and make sure `claude` is on your PATH.
 - **Not signed in:** run `claude` once in a terminal and sign in.
 - **Usage limit:** your Claude plan's limit was reached. The message shows when it resets.
+- **"The request took too long":** Tuin stops a turn after 10 minutes, so a stuck turn cannot keep the project busy. The page gets the `timed-out` error code and can send again at once.
 - **"This page and Tuin are different versions":** the page's browser package and the bridge speak different protocol versions, and the terminal says which side is older. Update Tuin with `npm install -g tuin-cli`, or the page's copy of the browser package, then reload the page. The page does not retry by itself until then.
 
 ## Develop

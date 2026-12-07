@@ -51,6 +51,7 @@ export const ErrorCode = Object.freeze({
   NOT_PAIRED: 'not-paired',
   BUSY: 'busy',
   CANCELLED: 'cancelled',
+  TIMED_OUT: 'timed-out',
   AGENT_MISSING: 'agent-missing',
   NOT_SIGNED_IN: 'not-signed-in',
   USAGE_LIMIT: 'usage-limit',

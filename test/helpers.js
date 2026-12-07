@@ -34,7 +34,7 @@ export function makeHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'lb-home-'));
 }
 
-export async function startTestBridge({ home = makeHome(), env = {} } = {}) {
+export async function startTestBridge({ home = makeHome(), env = {}, ...options } = {}) {
   const logs = [];
   const bridge = await startBridge({
     port: 0,
@@ -42,6 +42,7 @@ export async function startTestBridge({ home = makeHome(), env = {} } = {}) {
     claudeBin: FAKE_CLAUDE,
     env: { ...process.env, ...env },
     log: (line) => logs.push(String(line)),
+    ...options,
   });
   return { ...bridge, home, logs };
 }

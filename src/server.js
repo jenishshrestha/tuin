@@ -19,6 +19,7 @@ const MAX_TOOLS = 50;
 const MAX_DESCRIPTION = 2000;
 const MAX_ID = 200;
 const TOOL_CALL_TIMEOUT_MS = 60_000;
+const TURN_TIMEOUT_MS = 10 * 60_000; // a stuck turn would otherwise keep its project busy until cancelled
 const CODE_CHECK_MS = 15_000;
 const MCP_ROUTE = /^\/mcp\/([0-9a-f]{12})\/([0-9a-f]{48})$/;
 
@@ -72,6 +73,7 @@ export async function startBridge({
   env = process.env,
   log = console.log,
   version = VERSION,
+  turnTimeoutMs = TURN_TIMEOUT_MS,
 } = {}) {
   if (!home) throw new Error('startBridge needs a home folder');
   const p = ensureHome(home);
@@ -140,6 +142,7 @@ export async function startBridge({
 
   function cancelTurn(state, turn) {
     turn.finished = true;
+    clearTimeout(turn.timer);
     turn.handle?.cancel();
     if (state.running === turn) state.running = null;
   }
@@ -192,9 +195,19 @@ export async function startBridge({
     };
 
     turn.handle = runClaudeTurn({ bin: claudeBin, args, prompt: text, cwd, env: agentEnv(env), onEvent });
+    turn.timer = setTimeout(() => {
+      if (turn.finished) return;
+      cancelTurn(state, turn);
+      send(tab, {
+        t: FromBridge.DONE, id, ok: false,
+        error: { code: ErrorCode.TIMED_OUT, message: 'The request took too long and was stopped.' },
+      });
+    }, turnTimeoutMs);
+    turn.timer.unref?.();
     turn.handle.done.then((outcome) => {
       if (turn.finished) return;
       turn.finished = true;
+      clearTimeout(turn.timer);
       if (result?.ok) {
         send(tab, { t: FromBridge.DONE, id, ok: true, text: result.text || turn.text });
       } else {

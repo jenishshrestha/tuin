@@ -332,6 +332,32 @@ test('cancel stops the agent and sends done cancelled', async (t) => {
   assert.equal(page.frames.filter((f) => f.t === 'done' && f.id === 's1').length, 1);
 });
 
+test('a turn that runs past the time limit is stopped and the project is free again', async (t) => {
+  const bridge = await bridgeFor(t, { turnTimeoutMs: 300 });
+  const page = await pairPage(bridge);
+  page.send({ t: 'chat', id: 's1', text: 'scenario:slow' });
+  await page.next('delta');
+  const done = await page.next('done');
+  assert.equal(done.id, 's1');
+  assert.equal(done.ok, false);
+  assert.equal(done.error.code, 'timed-out');
+  page.send({ t: 'chat', id: 'c2', text: 'hello' });
+  const next = await page.next('done');
+  assert.equal(next.id, 'c2');
+  assert.equal(next.ok, true);
+  await sleep(500);
+  assert.equal(page.frames.filter((f) => f.t === 'done' && f.id === 's1').length, 1);
+});
+
+test('a turn that ends in time is not stopped later', async (t) => {
+  const bridge = await bridgeFor(t, { turnTimeoutMs: 600 });
+  const page = await pairPage(bridge);
+  page.send({ t: 'chat', id: 'd1', text: 'scenario:delay' });
+  assert.equal((await page.next('done')).ok, true);
+  await sleep(700);
+  assert.equal(page.frames.filter((f) => f.t === 'done').length, 1);
+});
+
 test('second chat resumes the first session', async (t) => {
   const bridge = await bridgeFor(t);
   const page = await pairPage(bridge);

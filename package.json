@@ -12,13 +12,13 @@
   ],
   "author": "Jenish Shrestha",
   "license": "MIT",
-  "homepage": "https://github.com/jenishshrestha/tuin#readme",
+  "homepage": "https://github.com/jenishshrestha/tuin-cli#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jenishshrestha/tuin.git"
+    "url": "git+https://github.com/jenishshrestha/tuin-cli.git"
   },
   "bugs": {
-    "url": "https://github.com/jenishshrestha/tuin/issues"
+    "url": "https://github.com/jenishshrestha/tuin-cli/issues"
   },
   "type": "module",
   "bin": {

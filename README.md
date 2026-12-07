@@ -152,5 +152,13 @@ Message types, error codes and statuses are defined in [`client/protocol.js`](cl
 - **Not signed in:** run `claude` once in a terminal and sign in.
 - **Usage limit:** your Claude plan's limit was reached. The message shows when it resets.
 
+## Develop
+```sh
+npm install
+npm test
+npm run demo
+```
+`npm test` runs every test (unit and integration) with Node's own test runner, against a fake agent in `test/fixtures/`, so Claude Code is not needed. `npm run demo` serves two demo pages on two ports (two origins): Notes at http://localhost:5181/demo/notes.html and Tasks at http://localhost:5182/demo/tasks.html. Start the bridge in another terminal with `node bin/tuin.js start`, pair both pages, and ask each one a question that needs its tool. Set `DEMO_PORT_A` and `DEMO_PORT_B` to change the ports. The tests and demo are in the repo only, not in the npm package.
+
 ## Licence
 MIT

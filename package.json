@@ -1,6 +1,6 @@
 {
   "name": "tuin-cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Let any web app use your own Claude Code: no API key, no server. The AI calls only the page's own tools.",
   "keywords": [
     "claude-code",

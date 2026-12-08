@@ -68,11 +68,11 @@ test('list marks expired pairings', (t) => {
   assert.match(lines[0], new RegExp(`last used ${old.slice(0, 10)}, expired$`));
 });
 
-// Starts `tuin start --port 0` and collects its stdout lines.
-async function startCli(t) {
-  const home = tempHome(t);
+// Starts `tuin start --port 0` and collects its stdout lines. The update check is off unless a
+// test turns it on, so no test reaches npm.
+async function startCli(t, { home = tempHome(t), env = { TUIN_NO_UPDATE_CHECK: '1' } } = {}) {
   const child = spawn(process.execPath, [binPath, 'start', '--port', '0'], {
-    env: { ...process.env, TUIN_HOME: home },
+    env: { ...process.env, TUIN_NO_UPDATE_CHECK: '', TUIN_HOME: home, ...env },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   t.after(() => {
@@ -152,6 +152,14 @@ test('Enter lists every pending code, newest first', async (t) => {
   assert.ok(!lines.some((l) => /and \d+ more/.test(l)));
 });
 
+test('tuin start tells the user about a newer version', async (t) => {
+  const home = tempHome(t);
+  // Today's check already found 99.0.0, so start reads it from the cache and never reaches npm.
+  fs.writeFileSync(path.join(home, 'update-check.json'), JSON.stringify({ checkedAt: Date.now(), latest: '99.0.0' }));
+  const { waitFor } = await startCli(t, { home, env: {} });
+  assert.ok(await waitFor(/^Tuin 99\.0\.0 is available \(you have \d+\.\d+\.\d+\): npm i -g tuin-cli@latest$/));
+});
+
 test('Enter with nothing pending', async (t) => {
   const { child, waitFor } = await startCli(t);
   child.stdin.write('\n');
@@ -168,7 +176,7 @@ test('the help text names the version in package.json', () => {
 
 test('tuin start names the version in package.json', async (t) => {
   const child = spawn(process.execPath, [binPath, 'start', '--port', '0'], {
-    env: { ...process.env, TUIN_HOME: makeHome() },
+    env: { ...process.env, TUIN_HOME: makeHome(), TUIN_NO_UPDATE_CHECK: '1' },
     stdio: ['ignore', 'pipe', 'ignore'],
   });
   t.after(() => child.kill());

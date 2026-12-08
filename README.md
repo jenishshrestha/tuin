@@ -81,6 +81,8 @@ tuin start
 From a clone of this repo instead: `npm install`, then `node bin/tuin.js start`.
 `start` prints no code. A code appears when a page asks to pair, and pressing Enter lists the ones still waiting. The default port is 21197; use `--port N` or `TUIN_PORT` to change it. Paired projects are kept in `~/.tuin` (override with `TUIN_HOME`).
 
+Once a day, `start` asks npm for the latest version of `tuin-cli` and prints a line if a newer one exists. Update with `npm i -g tuin-cli@latest`. Set `TUIN_NO_UPDATE_CHECK=1` to turn the check off.
+
 ## Pair a page
 1. Open a page that uses the browser package. It shows the pairing dialog.
 2. The terminal shows the page's name and address, with a 6-digit code for that page. Check them.
@@ -169,6 +171,7 @@ Message types, error codes and statuses are defined in [`client/protocol.js`](cl
 - The agent reaches the page's tools at a local address with a new secret for every turn; it answers only while that turn runs and refuses any request from a browser.
 - `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from the agent's environment. Everything else is passed on as it is, including `CLAUDE_CODE_OAUTH_TOKEN` (your own subscription login), and `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK` and `CLAUDE_CODE_USE_VERTEX`: if you set any of the last three, turns go to that provider or proxy, not your subscription.
 - No project code runs on the computer. Tools run in the page, in the browser.
+- The one request Tuin itself makes to the internet is the daily update check: a plain `GET https://registry.npmjs.org/tuin-cli/latest`, the package's public metadata. It sends no data about you, your pages or your pairings; like any request, npm sees your IP address and when the check ran. `TUIN_NO_UPDATE_CHECK=1` turns it off.
 
 ## Troubleshooting
 - **"Tuin is not running":** start it with `tuin start`. The page keeps retrying.

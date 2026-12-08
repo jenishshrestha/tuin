@@ -4,6 +4,7 @@ import readline from 'node:readline';
 import { VERSION, homeDir, portFrom, ensureHome, paths } from '../src/config.js';
 import { Registry } from '../src/registry.js';
 import { agentEnv } from '../src/agents/claude.js';
+import { checkForUpdate } from '../src/update-check.js';
 
 if (Number(process.versions.node.split('.')[0]) < 18) {
   console.error('tuin needs Node 18 or newer.');
@@ -60,6 +61,11 @@ async function start(rest) {
   started = true;
   console.log('Pages that ask to pair show here, each with its own code. Press Enter to list every pending code.');
   for (const line of early) console.log(line);
+
+  // Not awaited: the bridge is already serving, and a slow or offline lookup just prints nothing.
+  checkForUpdate({ current: VERSION, home }).then((latest) => {
+    if (latest) console.log(`Tuin ${latest} is available (you have ${VERSION}): npm i -g tuin-cli@latest`);
+  });
 
   // Enter lists every waiting page's code, even when requests were held back.
   const rl = readline.createInterface({ input: process.stdin });

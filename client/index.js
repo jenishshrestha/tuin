@@ -15,6 +15,7 @@ const SETTLED = new Set([
   Status.PAIR_REQUIRED,
   Status.NOT_RUNNING,
   Status.DISCONNECTED,
+  Status.INCOMPATIBLE,
 ]);
 const RECONNECT_FIRST_MS = 2000;
 const RECONNECT_MAX_MS = 30000;
@@ -230,6 +231,8 @@ export function createBridgeClient({
         answerToolCall(frame);
         break;
       case FromBridge.ERROR:
+        // Retrying cannot help: wait for the page to call connect() again (or reload).
+        if (frame.error?.code === ErrorCode.UNSUPPORTED_VERSION) setStatus(Status.INCOMPATIBLE);
         if (pairWaiter) {
           const p = pairWaiter;
           pairWaiter = null;
@@ -298,7 +301,7 @@ export function createBridgeClient({
       if (ws !== sock) return;
       ws = null;
       failPending();
-      if (closed) return;
+      if (closed || status === Status.INCOMPATIBLE) return;
       setStatus(gotFrame ? Status.CONNECTING : Status.NOT_RUNNING);
       if (!reconnect) flushWaiters();
       scheduleReconnect();

@@ -11,6 +11,13 @@ export function statusView(status) {
         showCodeInput: false,
         tone: 'error',
       };
+    case Status.INCOMPATIBLE:
+      return {
+        label:
+          'This page and Tuin are different versions. Update Tuin (npm install -g tuin-cli) or this page, then reload.',
+        showCodeInput: false,
+        tone: 'error',
+      };
     case Status.PAIR_REQUIRED:
       return {
         label: 'Enter the 6-digit code shown in the Tuin terminal.',

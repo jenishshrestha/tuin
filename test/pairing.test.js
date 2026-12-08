@@ -5,6 +5,7 @@ import {
   RequestAnnouncer,
   CODE_TTL_MS,
   LOCK_BASE_MS,
+  LOCK_MAX_MS,
   ORIGIN_WRONG_PER_HOUR,
   GLOBAL_WRONG_PER_HOUR,
 } from '../src/pairing.js';
@@ -247,4 +248,41 @@ test('the announcer holds back past the limit and reports the count', () => {
   assert.equal(out.length, 3);
   clock += 60_000;
   assert.equal(announcer.announce(['x']), true);
+});
+
+// From the 0.1.0 suite, rewritten for per-origin locks: the lock grows with each lock of an origin.
+// Each round starts an hour later, past the hourly limit, so only the doubling is under test.
+function lockRounds(state, gate, rounds) {
+  for (let round = 0; round < rounds; round += 1) {
+    const { code } = gate.codeFor('p1', { origin: A, name: 'One' });
+    for (let i = 0; i < 5; i += 1) gate.verify('p1', A, wrong(code));
+    state.clock += HOUR + 1;
+  }
+}
+
+test('an origin\'s lock doubles with each lock, and a pairing resets the growth', () => {
+  const { state, gate } = setup();
+  lockRounds(state, gate, 2);
+  assert.deepEqual(state.locks.map(([, ms]) => ms), [LOCK_BASE_MS, 2 * LOCK_BASE_MS]);
+  const { code } = gate.codeFor('p1', { origin: A, name: 'One' });
+  assert.equal(gate.verify('p1', A, code).ok, true);
+  lockRounds(state, gate, 1);
+  assert.equal(state.locks.at(-1)[1], LOCK_BASE_MS);
+});
+
+test('an origin\'s lock stops growing at its maximum', () => {
+  const { state, gate } = setup();
+  lockRounds(state, gate, 10);
+  assert.ok(state.locks.every(([, ms]) => ms <= LOCK_MAX_MS));
+  assert.equal(state.locks.at(-1)[1], LOCK_MAX_MS);
+});
+
+test('wrong tries count across a code expiring and a new code', () => {
+  const { state, gate } = setup();
+  const first = gate.codeFor('p1', { origin: A, name: 'One' }).code;
+  for (let i = 0; i < 4; i += 1) gate.verify('p1', A, wrong(first));
+  state.clock += CODE_TTL_MS;
+  const second = gate.codeFor('p1', { origin: A, name: 'One' }).code;
+  const last = gate.verify('p1', A, wrong(second));
+  assert.equal(last.retryInMs, LOCK_BASE_MS);
 });

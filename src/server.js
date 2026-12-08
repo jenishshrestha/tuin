@@ -6,8 +6,9 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
   FromPage, FromBridge, ErrorCode, WS_PATH, DEFAULT_PORT, TOOL_NAME_PATTERN, PROJECT_NAME_MAX, MCP_SERVER_NAME,
+  PROTOCOL_VERSION,
 } from '../client/protocol.js';
-import { HOST, ensureHome } from './config.js';
+import { HOST, VERSION, ensureHome } from './config.js';
 import { PairingGate, RequestAnnouncer } from './pairing.js';
 import { Registry, projectIdFor } from './registry.js';
 import { buildClaudeArgs, writeMcpConfig, classifyFailure, agentEnv, runClaudeTurn } from './agents/claude.js';
@@ -18,6 +19,7 @@ const MAX_TOOLS = 50;
 const MAX_DESCRIPTION = 2000;
 const MAX_ID = 200;
 const TOOL_CALL_TIMEOUT_MS = 60_000;
+const TURN_TIMEOUT_MS = 10 * 60_000; // a stuck turn would otherwise keep its project busy until cancelled
 const CODE_CHECK_MS = 15_000;
 export const HELLO_TIMEOUT_MS = 5_000;
 export const PRE_HELLO_PER_ORIGIN = 32;
@@ -80,7 +82,8 @@ export async function startBridge({
   claudeBin = 'claude',
   env = process.env,
   log = console.log,
-  version = '0.1.0',
+  version = VERSION,
+  turnTimeoutMs = TURN_TIMEOUT_MS,
   now = Date.now,
   helloTimeoutMs = HELLO_TIMEOUT_MS,
   codeCheckMs = CODE_CHECK_MS,
@@ -234,6 +237,7 @@ export async function startBridge({
 
   function cancelTurn(state, turn) {
     turn.finished = true;
+    clearTimeout(turn.timer);
     turn.handle?.cancel();
     if (state.running === turn) state.running = null;
   }
@@ -286,9 +290,19 @@ export async function startBridge({
     };
 
     turn.handle = runClaudeTurn({ bin: claudeBin, args, prompt: text, cwd, env: agentEnv(env), onEvent });
+    turn.timer = setTimeout(() => {
+      if (turn.finished) return;
+      cancelTurn(state, turn);
+      send(tab, {
+        t: FromBridge.DONE, id, ok: false,
+        error: { code: ErrorCode.TIMED_OUT, message: 'The request took too long and was stopped.' },
+      });
+    }, turnTimeoutMs);
+    turn.timer.unref?.();
     turn.handle.done.then((outcome) => {
       if (turn.finished) return;
       turn.finished = true;
+      clearTimeout(turn.timer);
       if (result?.ok) {
         send(tab, { t: FromBridge.DONE, id, ok: true, text: result.text || turn.text });
       } else {
@@ -370,6 +384,21 @@ export async function startBridge({
   }
 
   function onHello(tab, frame) {
+    if (frame.v !== PROTOCOL_VERSION) {
+      // Before anything else, an end hello included: the frames of another version mean nothing here.
+      // closeTab releases the hello timer and the connection count; the terminal line shares the
+      // pairing requests' rate limit so a page cannot flood it.
+      const pageIsNewer = typeof frame.v === 'number' && frame.v > PROTOCOL_VERSION;
+      announcer.announce([
+        `Refused ${clean(tab.origin)}: ${pageIsNewer ? 'it needs a newer Tuin' : 'its Tuin browser package is too old'}.`,
+      ]);
+      closeTab(tab, pageIsNewer
+        ? errorFrame(ErrorCode.UNSUPPORTED_VERSION, 'This page needs a newer version of Tuin.',
+          'Update Tuin: npm install -g tuin-cli, then restart it.')
+        : errorFrame(ErrorCode.UNSUPPORTED_VERSION, 'This page uses an older Tuin browser package than this Tuin supports.',
+          "Update the page's copy of the Tuin browser package."));
+      return;
+    }
     const project = validateProject(frame.project);
     if (!project) {
       closeTab(tab, errorFrame(ErrorCode.BAD_MESSAGE, 'Invalid project declaration.'));

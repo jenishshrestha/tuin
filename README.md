@@ -113,10 +113,13 @@ Unpairing removes the token only. These stay on disk until you delete them:
 - Claude Code's own transcripts of the project's conversations, with the page's tool results, under `~/.claude/projects/` in a folder whose name ends in `scratch-<id>`.
 
 ## Add it to your web app
-Copy `client/` into your app and serve it with your pages (it has no dependencies and no build step).
+The browser package has no dependencies and no build step. Either:
+- **with a bundler** (Vite, webpack, …): `npm install tuin-cli` in your app, and import from `tuin-cli/client` and `tuin-cli/client/pairing-dialog`; or
+- **without one**: copy `client/` into your app, serve it with your pages, and import from `./client/index.js` and `./client/pairing-dialog.js`.
+
 ```js
-import { createBridgeClient } from './client/index.js';
-import { mountPairingDialog } from './client/pairing-dialog.js';
+import { createBridgeClient } from 'tuin-cli/client';
+import { mountPairingDialog } from 'tuin-cli/client/pairing-dialog';
 
 const client = createBridgeClient({
   name: 'My app',
@@ -152,7 +155,7 @@ After `endPairing()` the status is `'disconnected'`, and the client stays discon
 Treat a tool call like a request from a stranger. The model chooses the arguments, and text inside your page's data (for example notes written by other users) can steer it. Validate the arguments against your `inputSchema` in the handler, and ask the user to confirm before a tool deletes, sends or changes anything that matters.
 
 ## Protocol
-Message types, error codes and statuses are defined in [`client/protocol.js`](client/protocol.js). This version adds two things: `hello.end`, which asks Tuin to end a pairing, and the `disconnected` status. Nothing from 0.1.0 changed meaning.
+Message types, error codes and statuses are defined in [`client/protocol.js`](client/protocol.js). This version adds `hello.end`, which asks Tuin to end a pairing, the `disconnected` and `incompatible` statuses, and the `timed-out` and `unsupported-version` error codes. Nothing from 0.1.0 changed meaning.
 
 ## Security model
 - The bridge listens on 127.0.0.1 only and checks the `Host` header.
@@ -173,6 +176,16 @@ Message types, error codes and statuses are defined in [`client/protocol.js`](cl
 - **Agent not installed:** install Claude Code and make sure `claude` is on your PATH.
 - **Not signed in:** run `claude` once in a terminal and sign in.
 - **Usage limit:** your Claude plan's limit was reached. The message shows when it resets.
+- **"The request took too long":** Tuin stops a turn after 10 minutes, so a stuck turn cannot keep the project busy. The page gets the `timed-out` error code and can send again at once.
+- **"This page and Tuin are different versions":** the page's browser package and the bridge speak different protocol versions, and the terminal says which side is older. Update Tuin with `npm install -g tuin-cli`, or the page's copy of the browser package, then reload the page. The page does not retry by itself until then.
+
+## Develop
+```sh
+npm install
+npm test
+npm run demo
+```
+`npm test` runs every test (unit and integration) with Node's own test runner, against a fake agent in `test/fixtures/`, so Claude Code is not needed. `npm run demo` serves two demo pages on two ports (two origins): Notes at http://localhost:5181/demo/notes.html and Tasks at http://localhost:5182/demo/tasks.html. Start the bridge in another terminal with `node bin/tuin.js start`, pair both pages (the terminal shows a separate code for each), and ask each one a question that needs its tool. Set `DEMO_PORT_A` and `DEMO_PORT_B` to change the ports. The tests and demo are in the repo only, not in the npm package.
 
 ## Licence
 MIT

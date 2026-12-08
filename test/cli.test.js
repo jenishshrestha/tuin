@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
+import { handleMcpMessage } from '../src/mcp.js';
+import { makeHome } from './helpers.js';
 
 const binPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'tuin.js');
 const DAY = 24 * 60 * 60 * 1000;
+const { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const tuin = (...args) => execFileSync(process.execPath, [binPath, ...args], { encoding: 'utf8' });
 
 function tempHome(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tuin-cli-'));
@@ -148,16 +152,38 @@ test('Enter lists every pending code, newest first', async (t) => {
   assert.ok(!lines.some((l) => /and \d+ more/.test(l)));
 });
 
-test('help and start print the version from package.json', async (t) => {
-  const { version } = JSON.parse(fs.readFileSync(path.join(path.dirname(binPath), '..', 'package.json'), 'utf8'));
-  const help = spawnSync(process.execPath, [binPath, 'help'], { encoding: 'utf8' });
-  assert.equal(help.stdout.split('\n')[0], `tuin ${version}`);
-  const { lines } = await startCli(t);
-  assert.ok(lines.some((l) => l.startsWith(`Tuin ${version}: `)), JSON.stringify(lines));
-});
-
 test('Enter with nothing pending', async (t) => {
   const { child, waitFor } = await startCli(t);
   child.stdin.write('\n');
   assert.ok(await waitFor(/^No page is waiting for a code\.$/));
+});
+
+test('tuin --version, -v and version print the version in package.json', () => {
+  for (const flag of ['--version', '-v', 'version']) assert.equal(tuin(flag), `${version}\n`);
+});
+
+test('the help text names the version in package.json', () => {
+  assert.equal(tuin('help').split('\n')[0], `tuin ${version}`);
+});
+
+test('tuin start names the version in package.json', async (t) => {
+  const child = spawn(process.execPath, [binPath, 'start', '--port', '0'], {
+    env: { ...process.env, TUIN_HOME: makeHome() },
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  t.after(() => child.kill());
+  const firstLine = await new Promise((resolve, reject) => {
+    let out = '';
+    child.stdout.on('data', (chunk) => {
+      out += chunk;
+      if (out.includes('\n')) resolve(out.split('\n')[0]);
+    });
+    child.on('exit', (code) => reject(new Error(`tuin start exited with ${code}`)));
+  });
+  assert.match(firstLine, new RegExp(`^Tuin ${version.replaceAll('.', '\\.')}: `));
+});
+
+test('the MCP server reports the version in package.json', async () => {
+  const r = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { tools: [], callTool: async () => ({}) });
+  assert.equal(r.result.serverInfo.version, version);
 });

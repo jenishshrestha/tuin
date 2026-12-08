@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Notes demo</title>
+  <link rel="stylesheet" href="/demo/demo.css">
+</head>
+<body>
+  <h1>Notes demo</h1>
+  <div id="dialog"></div>
+  <textarea id="prompt" placeholder="Ask about the notes, e.g. Which notes mention milk?"></textarea>
+  <p>
+    <button id="send" type="button">Send</button>
+    <button id="cancel" type="button">Cancel</button>
+    <button id="new" type="button">New conversation</button>
+  </p>
+  <h2>Answer</h2>
+  <pre id="output"></pre>
+  <p id="notice" class="lb-error"></p>
+  <h2>Steps</h2>
+  <ul id="steps"></ul>
+  <h2>Notes on this page</h2>
+  <ul id="data"></ul>
+
+  <script type="module">
+    import { createBridgeClient } from '/client/index.js';
+    import { mountDemo } from '/demo/demo.js';
+
+    const notes = [
+      'Buy milk and eggs on Saturday',
+      'Call the dentist to move the appointment',
+      'Book train tickets for the spring trip',
+    ];
+
+    const client = createBridgeClient({
+      name: 'Notes demo',
+      tools: [
+        {
+          name: 'get_notes',
+          description: 'Returns every note on the page.',
+          inputSchema: { type: 'object', properties: {} },
+          handler: async () => notes,
+        },
+        {
+          name: 'search_notes',
+          description: 'Returns the notes that contain the query, ignoring case.',
+          inputSchema: {
+            type: 'object',
+            properties: { query: { type: 'string', description: 'Text to look for.' } },
+            required: ['query'],
+          },
+          handler: async ({ query }) => {
+            const q = String(query ?? '').toLowerCase();
+            return notes.filter((n) => n.toLowerCase().includes(q));
+          },
+        },
+      ],
+    });
+
+    const $ = (id) => document.getElementById(id);
+    for (const n of notes) {
+      const li = document.createElement('li');
+      li.textContent = n;
+      $('data').appendChild(li);
+    }
+
+    mountDemo(client);
+  </script>
+</body>
+</html>

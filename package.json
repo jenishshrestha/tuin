@@ -1,6 +1,6 @@
 {
   "name": "tuin-cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Let any web app use your own Claude Code: no API key, no server. The AI calls only the page's own tools.",
   "keywords": [
     "claude-code",
@@ -24,6 +24,13 @@
   "bin": {
     "tuin": "bin/tuin.js"
   },
+  "exports": {
+    "./client": "./client/index.js",
+    "./client/pairing-dialog": "./client/pairing-dialog.js",
+    "./client/protocol": "./client/protocol.js",
+    "./client/*.js": "./client/*.js",
+    "./package.json": "./package.json"
+  },
   "files": [
     "bin",
     "src",
@@ -39,7 +46,8 @@
   },
   "scripts": {
     "start": "node bin/tuin.js start",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "demo": "node demo/serve.js"
   },
   "dependencies": {
     "ws": "^8.23.1"

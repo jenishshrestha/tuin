@@ -5,6 +5,9 @@ import { DEFAULT_PORT } from '../client/protocol.js';
 
 export const HOST = '127.0.0.1';
 
+// The one place the version lives: package.json, which npm always ships.
+export const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+
 export function homeDir(env = process.env) {
   return env.TUIN_HOME || path.join(os.homedir(), '.tuin');
 }

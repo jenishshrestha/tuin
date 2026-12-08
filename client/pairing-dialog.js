@@ -11,12 +11,21 @@ export function statusView(status) {
         showCodeInput: false,
         tone: 'error',
       };
+    case Status.INCOMPATIBLE:
+      return {
+        label:
+          'This page and Tuin are different versions. Update Tuin (npm install -g tuin-cli) or this page, then reload.',
+        showCodeInput: false,
+        tone: 'error',
+      };
     case Status.PAIR_REQUIRED:
       return {
         label: 'Enter the 6-digit code shown in the Tuin terminal.',
         showCodeInput: true,
         tone: 'warn',
       };
+    case Status.DISCONNECTED:
+      return { label: 'Disconnected from Tuin.', showCodeInput: false, tone: 'muted' };
     case Status.CONNECTING:
     default:
       return { label: 'Connecting to Tuin…', showCodeInput: false, tone: 'muted' };
@@ -51,7 +60,7 @@ export function mountPairingDialog(client, container) {
     input.hidden = !v.showCodeInput;
     button.hidden = !v.showCodeInput;
     // The bridge closes the socket after a wrong code: keep its message through the reconnect.
-    if (status === Status.READY || status === Status.NOT_RUNNING) errorLine.textContent = '';
+    if (status === Status.READY || status === Status.NOT_RUNNING || status === Status.DISCONNECTED) errorLine.textContent = '';
   }
 
   async function pair() {

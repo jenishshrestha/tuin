@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Tasks demo</title>
+  <link rel="stylesheet" href="/demo/demo.css">
+</head>
+<body>
+  <h1>Tasks demo</h1>
+  <div id="dialog"></div>
+  <textarea id="prompt" placeholder="Try: Add a task called Water the plants"></textarea>
+  <p>
+    <button id="send" type="button">Send</button>
+    <button id="cancel" type="button">Cancel</button>
+    <button id="new" type="button">New conversation</button>
+  </p>
+  <h2>Answer</h2>
+  <pre id="output"></pre>
+  <p id="notice" class="lb-error"></p>
+  <h2>Steps</h2>
+  <ul id="steps"></ul>
+  <h2>Tasks on this page</h2>
+  <ul id="data"></ul>
+
+  <script type="module">
+    import { createBridgeClient } from '/client/index.js';
+    import { mountDemo } from '/demo/demo.js';
+
+    const tasks = ['Write the report', 'Review the pull request'];
+
+    const client = createBridgeClient({
+      name: 'Tasks demo',
+      tools: [
+        {
+          name: 'list_tasks',
+          description: 'Returns every task on the page.',
+          inputSchema: { type: 'object', properties: {} },
+          handler: async () => tasks,
+        },
+        {
+          name: 'add_task',
+          description: 'Adds a task to the page: this changes the page the user is looking at.',
+          inputSchema: {
+            type: 'object',
+            properties: { title: { type: 'string', description: 'The new task.' } },
+            required: ['title'],
+          },
+          handler: async ({ title }) => {
+            const clean = String(title ?? '').trim();
+            if (!clean) throw new Error('title is required');
+            tasks.push(clean);
+            renderTasks();
+            return tasks;
+          },
+        },
+      ],
+    });
+
+    const $ = (id) => document.getElementById(id);
+    function renderTasks() {
+      $('data').textContent = '';
+      for (const task of tasks) {
+        const li = document.createElement('li');
+        li.textContent = task;
+        $('data').appendChild(li);
+      }
+    }
+    renderTasks();
+
+    mountDemo(client);
+  </script>
+</body>
+</html>

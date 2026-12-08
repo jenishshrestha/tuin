@@ -2,7 +2,8 @@
 // No Node imports: this file is served to browsers unchanged.
 //
 // Page -> bridge frames (JSON, field `t`):
-//   hello  { t, v, project: { name, tools: [{ name, description, inputSchema }] }, token? }
+//   hello  { t, v, project: { name, tools: [{ name, description, inputSchema }] }, token?, end? }
+//     end: true asks Tuin to end this page's pairing; Tuin answers unpaired and closes.
 //   pair   { t, code }
 //   chat   { t, id, text }
 //   cancel { t, id }
@@ -51,10 +52,12 @@ export const ErrorCode = Object.freeze({
   NOT_PAIRED: 'not-paired',
   BUSY: 'busy',
   CANCELLED: 'cancelled',
+  TIMED_OUT: 'timed-out',
   AGENT_MISSING: 'agent-missing',
   NOT_SIGNED_IN: 'not-signed-in',
   USAGE_LIMIT: 'usage-limit',
   AGENT_FAILED: 'agent-failed',
+  UNSUPPORTED_VERSION: 'unsupported-version',
 });
 
 export const Status = Object.freeze({
@@ -62,6 +65,8 @@ export const Status = Object.freeze({
   NOT_RUNNING: 'not-running',
   PAIR_REQUIRED: 'pair-required',
   READY: 'ready',
+  DISCONNECTED: 'disconnected',
+  INCOMPATIBLE: 'incompatible', // the bridge speaks another protocol version; no automatic retry
 });
 
 export const TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;

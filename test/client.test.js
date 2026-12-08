@@ -7,8 +7,11 @@ import { Status } from '../client/protocol.js';
 import { memoryStorage, socketFor } from './helpers.js';
 
 const { test } = nodeTest;
-// t.mock.timers is Node 20+; CI also runs Node 18. Tests that need it skip with a reason there.
-const NEEDS_MOCK_TIMERS = typeof nodeTest.mock?.timers?.enable === 'function' ? false : 't.mock.timers needs Node 20 or newer';
+// t.mock.timers.enable({ apis }) arrived in Node 20.11 and 21.2. Node 18.19+ has mock.timers too, but
+// its enable() takes a plain array, so checking that mock.timers exists is not enough: check the version.
+const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+const HAS_MOCK_TIMER_OPTIONS = nodeMajor > 21 || (nodeMajor === 21 && nodeMinor >= 2) || (nodeMajor === 20 && nodeMinor >= 11);
+const NEEDS_MOCK_TIMERS = HAS_MOCK_TIMER_OPTIONS ? false : 't.mock.timers.enable({ apis }) needs Node 20.11 or newer';
 
 class FakeSocket {
   static instances = [];

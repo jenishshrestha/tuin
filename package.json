@@ -38,7 +38,8 @@
     "node": ">=18"
   },
   "scripts": {
-    "start": "node bin/tuin.js start"
+    "start": "node bin/tuin.js start",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "ws": "^8.23.1"

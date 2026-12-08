@@ -8,7 +8,7 @@ import {
   FromPage, FromBridge, ErrorCode, WS_PATH, DEFAULT_PORT, TOOL_NAME_PATTERN, PROJECT_NAME_MAX, MCP_SERVER_NAME,
 } from '../client/protocol.js';
 import { HOST, ensureHome } from './config.js';
-import { PairingCodes } from './pairing.js';
+import { PairingGate, RequestAnnouncer } from './pairing.js';
 import { Registry, projectIdFor } from './registry.js';
 import { buildClaudeArgs, writeMcpConfig, classifyFailure, agentEnv, runClaudeTurn } from './agents/claude.js';
 import { handleMcpMessage } from './mcp.js';
@@ -19,6 +19,16 @@ const MAX_DESCRIPTION = 2000;
 const MAX_ID = 200;
 const TOOL_CALL_TIMEOUT_MS = 60_000;
 const CODE_CHECK_MS = 15_000;
+export const HELLO_TIMEOUT_MS = 5_000;
+export const PRE_HELLO_PER_ORIGIN = 32;
+export const PRE_HELLO_TOTAL = 512;
+export const UNPAIRED_PER_ORIGIN = 32;
+export const UNPAIRED_TOTAL = 128;
+export const UNPAIRED_MAX_FRAMES = 8;
+export const UNPAIRED_MAX_BYTES = 1_048_576;
+export const PAIRED_FRAMES_PER_SECOND = 100;
+const CLOSE_GRACE_MS = 1_000;
+const REFUSED_LOG_MS = 60_000;
 const MCP_ROUTE = /^\/mcp\/([0-9a-f]{12})\/([0-9a-f]{48})$/;
 
 // Control and format characters (C0, C1, bidi overrides) in page-supplied text would let a page
@@ -71,19 +81,50 @@ export async function startBridge({
   env = process.env,
   log = console.log,
   version = '0.1.0',
+  now = Date.now,
+  helloTimeoutMs = HELLO_TIMEOUT_MS,
+  codeCheckMs = CODE_CHECK_MS,
 } = {}) {
   if (!home) throw new Error('startBridge needs a home folder');
   const p = ensureHome(home);
-  const registry = new Registry(p.registry);
+  const registry = new Registry(p.registry, { now });
+  registry.prepare();
 
-  const codes = new PairingCodes({
-    onRotate: ({ code }) => log(`Pairing code: ${code} (valid 5 minutes, single use)`),
-    onLock: (ms) => log(`Too many wrong pairing codes: pairing is locked for ${Math.ceil(ms / 1000)} seconds.`),
+  const gate = new PairingGate({
+    now,
+    isWaiting: (projectId) => {
+      for (const tab of tabs) if (tab.waiting && !tab.dead && tab.projectId === projectId) return true;
+      return false;
+    },
+    onLock: (origin, ms) => log(`Too many wrong pairing codes from ${clean(origin)}: it is locked for ${Math.ceil(ms / 1000)} seconds.`),
+    onPause: (ms) => log(
+      `Wrong pairing codes are coming from many pages: pairing is paused for ${Math.ceil(ms / 1000)} seconds. ` +
+      'If you did not mistype a code, a page you have open is guessing: close it.',
+    ),
   });
-  const codeTimer = setInterval(() => codes.current(), CODE_CHECK_MS);
-  codeTimer.unref();
+  const announcer = new RequestAnnouncer({ log, now });
+  // Pages turned away at a connection limit: counted, and reported at most once a minute.
+  let refused = 0;
+  let refusedLoggedAt = -Infinity;
+  function reportRefused() {
+    if (refused === 0 || now() - refusedLoggedAt < REFUSED_LOG_MS) return;
+    log(
+      `Tuin turned away ${refused} page${refused === 1 ? '' : 's'} at its connection limits in the last minute. ` +
+      'If you do not recognise them, close pages you did not open.',
+    );
+    refused = 0;
+    refusedLoggedAt = now();
+  }
+  const turnAway = (tab, message) => {
+    refused += 1;
+    reportRefused();
+    closeTab(tab, errorFrame(ErrorCode.BUSY, message));
+  };
 
   const tabs = new Set();
+  // Sockets still waiting for hello, and sockets past hello without a valid token, per origin.
+  const preHello = { total: 0, byOrigin: new Map() };
+  const unpaired = { total: 0, byOrigin: new Map() };
   const projects = new Map(); // projectId -> { running, sessionId }
   const pending = new Map(); // call id -> { tab, resolve, timer }
   let boundPort = 0;
@@ -106,6 +147,60 @@ export async function startBridge({
   const send = (tab, frame) => {
     if (tab.ws.readyState === tab.ws.OPEN) tab.ws.send(JSON.stringify(frame));
   };
+
+  const setCounted = (group, flag, tab, on) => {
+    if (tab[flag] === on) return;
+    tab[flag] = on;
+    const delta = on ? 1 : -1;
+    group.total += delta;
+    const n = (group.byOrigin.get(tab.origin) ?? 0) + delta;
+    if (n > 0) group.byOrigin.set(tab.origin, n);
+    else group.byOrigin.delete(tab.origin);
+  };
+
+  // Sends the frame (so a 0.1.0 client does not report "not running"), then closes. A peer that
+  // never answers the close is cut off after a short grace.
+  function closeTab(tab, frame) {
+    if (tab.dead) return;
+    tab.dead = true;
+    clearTimeout(tab.helloTimer);
+    setCounted(preHello, 'preCounted', tab, false);
+    setCounted(unpaired, 'unpairedCounted', tab, false);
+    tab.waiting = false;
+    if (frame) send(tab, frame);
+    tab.ws.close();
+    setTimeout(() => tab.ws.terminate(), CLOSE_GRACE_MS).unref();
+  }
+
+  function setReady(tab, ready) {
+    tab.ready = ready;
+    tab.frames = 0;
+    tab.bytes = 0;
+    tab.bucket = PAIRED_FRAMES_PER_SECOND;
+    tab.bucketAt = Date.now();
+  }
+
+  // What one frame may cost: an unpaired tab has a small total, a paired tab a refilling bucket.
+  function admitFrame(tab, data) {
+    if (tab.ready) {
+      const t = Date.now();
+      tab.bucket = Math.min(PAIRED_FRAMES_PER_SECOND, tab.bucket + ((t - tab.bucketAt) / 1000) * PAIRED_FRAMES_PER_SECOND);
+      tab.bucketAt = t;
+      if (tab.bucket < 1) {
+        closeTab(tab, errorFrame(ErrorCode.BUSY, 'This page is sending too many messages.'));
+        return false;
+      }
+      tab.bucket -= 1;
+      return true;
+    }
+    tab.frames += 1;
+    tab.bytes += data.length ?? data.byteLength ?? 0;
+    if (tab.frames > UNPAIRED_MAX_FRAMES || tab.bytes > UNPAIRED_MAX_BYTES) {
+      closeTab(tab, errorFrame(ErrorCode.BUSY, 'This page is sending too many messages before it is paired.'));
+      return false;
+    }
+    return true;
+  }
 
   const hostAllowed = (req) => {
     const host = req.headers.host;
@@ -212,26 +307,119 @@ export async function startBridge({
 
   // --- WebSocket frames --------------------------------------------------
 
+  // One line per code: a page that connects again and again asks for the same code.
+  function askForCode(tab) {
+    const offer = gate.codeFor(tab.projectId, { origin: tab.origin, name: tab.name });
+    if (offer?.fresh) {
+      announcer.announce([
+        `Pairing request from ${clean(tab.origin)}: "${clean(tab.name)}" (project ${tab.projectId}).`,
+        `Pairing code for "${clean(tab.name)}" at ${clean(tab.origin)}: ${offer.code} (valid 5 minutes, single use). Enter it in that page.`,
+      ]);
+    }
+    return offer;
+  }
+
+  // A page that was refused because the origin's slot was taken may find it free now: the slot
+  // goes to the app that has waited longest, so the app that held it last does not keep it.
+  function offerCode(tab) {
+    if (askForCode(tab) !== null || gate.originBusy(tab.origin)) return;
+    for (const other of tabs) {
+      if (other !== tab && other.waiting && !other.dead && other.origin === tab.origin) askForCode(other);
+    }
+  }
+
+  // The timer only drops expired codes and flushes held-back lines: a code is made when a page
+  // asks (hello, makeWaiting) or when the user presses Enter (renewCodes), never for an idle page.
+  function refreshCodes() {
+    gate.expire();
+    announcer.flush();
+    reportRefused();
+  }
+
+  // A code for every waiting page, in connection order, printing nothing: the caller lists them.
+  function renewCodes() {
+    for (const tab of tabs) {
+      if (tab.waiting && !tab.dead) gate.codeFor(tab.projectId, { origin: tab.origin, name: tab.name });
+    }
+  }
+
+  const codeTimer = setInterval(refreshCodes, codeCheckMs);
+  codeTimer.unref();
+
+  function makeWaiting(tab) {
+    tab.waiting = true;
+    setCounted(unpaired, 'unpairedCounted', tab, true);
+    offerCode(tab);
+  }
+
+  function endPairing(tab) {
+    const removed = registry.endPairing(tab.projectId, tab.token);
+    const state = stateFor(tab.projectId);
+    const turn = state.running;
+    if (removed && turn) {
+      cancelTurn(state, turn);
+      failPendingFor(turn.tab, 'The pairing was ended.');
+      send(turn.tab, {
+        t: FromBridge.DONE, id: turn.id, ok: false,
+        error: { code: ErrorCode.NOT_PAIRED, message: 'The pairing was ended.' },
+      });
+    }
+    if (removed) resetSession(state); // a hello with the wrong token changes nothing
+    send(tab, { t: FromBridge.UNPAIRED, projectId: tab.projectId });
+    closeTab(tab);
+  }
+
   function onHello(tab, frame) {
     const project = validateProject(frame.project);
     if (!project) {
-      send(tab, errorFrame(ErrorCode.BAD_MESSAGE, 'Invalid project declaration.'));
-      tab.ws.close();
+      closeTab(tab, errorFrame(ErrorCode.BAD_MESSAGE, 'Invalid project declaration.'));
       return;
     }
+    clearTimeout(tab.helloTimer);
+    setCounted(preHello, 'preCounted', tab, false);
     tab.name = project.name;
     tab.tools = project.tools;
     tab.projectId = projectIdFor(tab.origin, project.name);
     tab.token = typeof frame.token === 'string' ? frame.token : null;
     tab.hello = true;
-    if (registry.verifyToken(tab.projectId, tab.token)) {
-      tab.ready = true;
+    if (frame.end === true) {
+      endPairing(tab);
+      return;
+    }
+    if (tab.token !== null && registry.check(tab.projectId, tab.token) === 'ok') {
+      setReady(tab, true);
       send(tab, { t: FromBridge.READY, projectId: tab.projectId, agent: 'claude' });
       return;
     }
-    log(`Pairing request from ${clean(tab.origin)}: "${clean(tab.name)}" (project ${tab.projectId}). Enter the code shown below in that page.`);
-    log(`Pairing code: ${codes.current().code} (valid 5 minutes, single use)`);
+    if (
+      (unpaired.byOrigin.get(tab.origin) ?? 0) >= UNPAIRED_PER_ORIGIN ||
+      unpaired.total >= UNPAIRED_TOTAL
+    ) {
+      turnAway(tab, 'Too many pages are waiting to pair with Tuin. Close some of them and try again.');
+      return;
+    }
     send(tab, { t: FromBridge.PAIR_REQUIRED, projectId: tab.projectId });
+    makeWaiting(tab);
+  }
+
+  function badCodeMessage(result) {
+    const s = Math.ceil(result.retryInMs / 1000);
+    if (result.reason === 'paused') {
+      return `Pairing is paused for ${s} seconds because many pages sent wrong codes. Then use the code shown for this page in the Tuin terminal.`;
+    }
+    if (result.reason === 'locked' || (result.reason === 'wrong' && result.retryInMs > 0)) {
+      return `Too many wrong codes from this page: pairing is locked for ${s} seconds. Then use the code shown for this page in the Tuin terminal.`;
+    }
+    return 'That code is wrong or expired. Use the code shown for this page in the Tuin terminal.';
+  }
+
+  function grant(tab, token) {
+    tab.token = token;
+    tab.waiting = false;
+    setCounted(unpaired, 'unpairedCounted', tab, false);
+    setReady(tab, true);
+    send(tab, { t: FromBridge.PAIRED, projectId: tab.projectId, token });
+    send(tab, { t: FromBridge.READY, projectId: tab.projectId, agent: 'claude' });
   }
 
   function onPair(tab, frame) {
@@ -240,24 +428,30 @@ export async function startBridge({
       return;
     }
     // Every refused try closes the socket, so guessing costs a new connection and a new hello.
-    const lockedMs = codes.lockedFor();
-    if (lockedMs > 0 || !codes.verify(frame.code)) {
-      const wait = Math.ceil((lockedMs || codes.lockedFor()) / 1000);
-      send(tab, errorFrame(
-        ErrorCode.BAD_CODE,
-        wait > 0
-          ? `Too many wrong codes: pairing is locked for ${wait} seconds. Then use the code shown in the Tuin terminal.`
-          : 'That code is wrong or expired. Use the code currently shown in the Tuin terminal.',
-      ));
-      tab.ws.close();
+    const result = gate.verify(tab.projectId, tab.origin, frame.code);
+    if (!result.ok) {
+      closeTab(tab, errorFrame(ErrorCode.BAD_CODE, badCodeMessage(result)));
       return;
     }
-    tab.token = registry.issueToken(tab.projectId, { name: tab.name, origin: tab.origin });
-    tab.ready = true;
+    const token = registry.issueToken(tab.projectId, { name: tab.name, origin: tab.origin });
     resetSession(stateFor(tab.projectId)); // a new pairing never resumes an earlier pairing's conversation
-    send(tab, { t: FromBridge.PAIRED, projectId: tab.projectId, token: tab.token });
-    send(tab, { t: FromBridge.READY, projectId: tab.projectId, agent: 'claude' });
+    grant(tab, token);
+    // The app's other tabs waiting for a code are paired too.
+    for (const other of tabs) {
+      if (other !== tab && other.waiting && !other.dead && other.projectId === tab.projectId) grant(other, token);
+    }
     log(`Paired ${clean(tab.origin)}: "${clean(tab.name)}".`);
+    // Another app of this origin may have been waiting for this origin's code slot.
+    for (const other of tabs) {
+      if (other.waiting && !other.dead && other.origin === tab.origin) offerCode(other);
+    }
+  }
+
+  function notPaired(tab, frame, message) {
+    send(tab, {
+      t: FromBridge.DONE, id: frame.id, ok: false,
+      error: { code: ErrorCode.NOT_PAIRED, message },
+    });
   }
 
   function onChat(tab, frame) {
@@ -265,10 +459,22 @@ export async function startBridge({
       send(tab, errorFrame(ErrorCode.BAD_MESSAGE, 'chat needs a string id and text.'));
       return;
     }
-    if (!registry.verifyToken(tab.projectId, tab.token)) {
-      tab.ready = false;
+    const { status, record } = registry.inspect(tab.projectId, tab.token);
+    if (status === 'mismatch') {
+      // Paired again in another tab: this tab's token is old, but the pairing is not gone, so
+      // no `unpaired` (a 0.1.0 client would delete the new token). The tab stays ready, so every
+      // later turn gets the same answer, with its id; only a new conversation is refused.
+      tab.stale = true;
+      notPaired(tab, frame, 'This app was paired again in another tab or window. Reload this page.');
+      return;
+    }
+    if (status !== 'ok') {
+      setReady(tab, false);
+      tab.token = null;
       resetSession(stateFor(tab.projectId));
+      notPaired(tab, frame, 'This page is no longer paired with Tuin. Enter the code shown for it in the Tuin terminal.');
       send(tab, { t: FromBridge.UNPAIRED, projectId: tab.projectId });
+      makeWaiting(tab);
       return;
     }
     const state = stateFor(tab.projectId);
@@ -279,6 +485,7 @@ export async function startBridge({
       });
       return;
     }
+    registry.touch(tab.projectId, record);
     startTurn(tab, frame.id, frame.text);
   }
 
@@ -332,7 +539,7 @@ export async function startBridge({
         if (frame.t === FromPage.CHAT) onChat(tab, frame);
         else if (frame.t === FromPage.CANCEL) onCancel(tab, frame);
         else if (frame.t === FromPage.TOOL_RESULT) onToolResult(tab, frame);
-        else resetSession(stateFor(tab.projectId));
+        else if (!tab.stale) resetSession(stateFor(tab.projectId));
         break;
       default:
         send(tab, errorFrame(ErrorCode.BAD_MESSAGE, 'Unknown message type.'));
@@ -341,6 +548,10 @@ export async function startBridge({
 
   function onTabClosed(tab) {
     tabs.delete(tab);
+    clearTimeout(tab.helloTimer);
+    setCounted(preHello, 'preCounted', tab, false);
+    setCounted(unpaired, 'unpairedCounted', tab, false);
+    tab.dead = true;
     failPendingFor(tab, 'The page was closed.');
     if (!tab.projectId) return;
     const state = projects.get(tab.projectId);
@@ -353,9 +564,21 @@ export async function startBridge({
   wss.on('connection', (ws, req) => {
     const tab = {
       ws, origin: req.headers.origin, projectId: null, name: null, tools: [], token: null, ready: false, hello: false,
+      waiting: false, stale: false, dead: false, preCounted: false, unpairedCounted: false, helloTimer: null,
+      frames: 0, bytes: 0, bucket: PAIRED_FRAMES_PER_SECOND, bucketAt: Date.now(),
     };
     tabs.add(tab);
+    ws.on('close', () => onTabClosed(tab));
+    ws.on('error', () => {});
+    if ((preHello.byOrigin.get(tab.origin) ?? 0) >= PRE_HELLO_PER_ORIGIN || preHello.total >= PRE_HELLO_TOTAL) {
+      turnAway(tab, 'Too many pages are connecting to Tuin. Try again shortly.');
+      return;
+    }
+    setCounted(preHello, 'preCounted', tab, true);
+    tab.helloTimer = setTimeout(() => closeTab(tab), helloTimeoutMs);
+    tab.helloTimer.unref();
     ws.on('message', (data) => {
+      if (tab.dead || !admitFrame(tab, data)) return;
       try {
         onFrame(tab, data);
       } catch (err) {
@@ -363,8 +586,6 @@ export async function startBridge({
         send(tab, errorFrame(ErrorCode.AGENT_FAILED, 'The bridge hit an internal error.'));
       }
     });
-    ws.on('close', () => onTabClosed(tab));
-    ws.on('error', () => {});
   });
 
   const refuse = (socket, status, reason) => {
@@ -461,6 +682,7 @@ export async function startBridge({
 
   async function close() {
     clearInterval(codeTimer);
+    for (const tab of tabs) clearTimeout(tab.helloTimer);
     for (const call of pending.values()) {
       clearTimeout(call.timer);
       call.resolve({ ok: false, error: 'The bridge is shutting down.' });
@@ -482,5 +704,7 @@ export async function startBridge({
     await Promise.allSettled(stopping);
   }
 
-  return { port: boundPort, close, currentCode: () => codes.current().code };
+  const pendingRequests = () => gate.pending().map((r) => ({ ...r, origin: clean(r.origin), name: clean(r.name) }));
+
+  return { port: boundPort, close, pendingRequests, renewCodes };
 }

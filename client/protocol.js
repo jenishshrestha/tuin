@@ -2,7 +2,8 @@
 // No Node imports: this file is served to browsers unchanged.
 //
 // Page -> bridge frames (JSON, field `t`):
-//   hello  { t, v, project: { name, tools: [{ name, description, inputSchema }] }, token? }
+//   hello  { t, v, project: { name, tools: [{ name, description, inputSchema }] }, token?, end? }
+//     end: true asks Tuin to end this page's pairing; Tuin answers unpaired and closes.
 //   pair   { t, code }
 //   chat   { t, id, text }
 //   cancel { t, id }
@@ -62,6 +63,7 @@ export const Status = Object.freeze({
   NOT_RUNNING: 'not-running',
   PAIR_REQUIRED: 'pair-required',
   READY: 'ready',
+  DISCONNECTED: 'disconnected',
 });
 
 export const TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;

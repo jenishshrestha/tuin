@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
+import readline from 'node:readline';
+import { readFileSync } from 'node:fs';
 import { homeDir, portFrom, ensureHome, paths } from '../src/config.js';
 import { Registry } from '../src/registry.js';
 import { agentEnv } from '../src/agents/claude.js';
@@ -9,7 +11,8 @@ if (Number(process.versions.node.split('.')[0]) < 18) {
   process.exit(1);
 }
 
-const VERSION = '0.1.0';
+// npm always ships package.json, so the version is never typed twice.
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const USAGE = `tuin ${VERSION}
 
 Usage:
@@ -41,7 +44,7 @@ async function start(rest) {
     port = n;
   }
 
-  // Lines logged while starting wait until the header and agent line are out, so the code prints last.
+  // Lines logged while starting wait until the header and agent line are out.
   let started = false;
   const early = [];
   const log = (line) => (started ? console.log(line) : early.push(line));
@@ -57,9 +60,27 @@ async function start(rest) {
   const v = await claudeVersion(agentEnv(process.env));
   console.log(v ? `Agent: Claude Code ${v}` : 'Agent: Claude Code not found — install with npm install -g @anthropic-ai/claude-code');
   started = true;
+  console.log('Pages that ask to pair show here, each with its own code. Press Enter to list every pending code.');
   for (const line of early) console.log(line);
 
+  // Enter lists every waiting page's code, even when requests were held back.
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on('line', () => {
+    bridge.renewCodes();
+    const pending = bridge.pendingRequests();
+    if (pending.length === 0) {
+      console.log('No page is waiting for a code.');
+      return;
+    }
+    // Newest first: the page the user just opened is usually the last to ask.
+    for (const p of [...pending].reverse()) {
+      const minutes = Math.max(1, Math.ceil((p.expiresAt - Date.now()) / 60000));
+      console.log(`${p.code}  "${p.name}"  ${p.origin}  (expires in ${minutes} min)`);
+    }
+  });
+
   process.on('SIGINT', async () => {
+    rl.close();
     await bridge.close();
     process.exit(0);
   });
@@ -75,7 +96,16 @@ function list() {
     console.log('No paired projects.');
     return;
   }
-  for (const pr of projects) console.log(`${pr.id}  ${pr.name}  ${pr.origin}`);
+  for (const pr of projects) console.log(`${pr.id}  ${pr.name}  ${pr.origin}  ${useOf(pr)}${pr.expired ? ', expired' : ''}`);
+}
+
+const day = (iso) => String(iso).slice(0, 10);
+
+function useOf(pr) {
+  if (pr.lastUsedAt) return `last used ${day(pr.lastUsedAt)}`;
+  if (pr.activeSince && pr.activeSince === pr.pairedAt) return `not used since paired ${day(pr.pairedAt)}`;
+  if (pr.activeSince) return `not used since the upgrade on ${day(pr.activeSince)}`;
+  return 'not used since the upgrade';
 }
 
 function unpair(id) {

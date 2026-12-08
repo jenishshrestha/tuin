@@ -17,6 +17,8 @@ export function statusView(status) {
         showCodeInput: true,
         tone: 'warn',
       };
+    case Status.DISCONNECTED:
+      return { label: 'Disconnected from Tuin.', showCodeInput: false, tone: 'muted' };
     case Status.CONNECTING:
     default:
       return { label: 'Connecting to Tuin…', showCodeInput: false, tone: 'muted' };
@@ -51,7 +53,7 @@ export function mountPairingDialog(client, container) {
     input.hidden = !v.showCodeInput;
     button.hidden = !v.showCodeInput;
     // The bridge closes the socket after a wrong code: keep its message through the reconnect.
-    if (status === Status.READY || status === Status.NOT_RUNNING) errorLine.textContent = '';
+    if (status === Status.READY || status === Status.NOT_RUNNING || status === Status.DISCONNECTED) errorLine.textContent = '';
   }
 
   async function pair() {
